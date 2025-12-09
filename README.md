@@ -15,8 +15,10 @@ Processing happens on-demand when you play an episode. First play takes a few mi
 
 ## Requirements
 
-- Docker with NVIDIA GPU support (for Whisper)
+- Docker
 - Anthropic API key
+
+> **Note:** This is the `cpu` branch which runs Whisper on CPU. No NVIDIA GPU required. Transcription will be slower but works on any machine.
 
 ## Setup
 
@@ -73,4 +75,4 @@ http://your-server:8000/mypodcast
 | `ANTHROPIC_API_KEY` | required | Claude API key |
 | `BASE_URL` | `http://localhost:8000` | Public URL for generated feed links |
 | `WHISPER_MODEL` | `small` | Whisper model size (tiny/base/small/medium/large) |
-| `WHISPER_DEVICE` | `cuda` | Device for Whisper (cuda/cpu) |
+| `WHISPER_DEVICE` | `cpu` | Device for Whisper (cpu) |
