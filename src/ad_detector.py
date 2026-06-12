@@ -12,6 +12,7 @@ class AdDetector:
         self.api_key = api_key or os.environ.get('ANTHROPIC_API_KEY')
         if not self.api_key:
             logger.warning("No Anthropic API key found")
+        self.model = os.getenv('CLAUDE_MODEL', 'claude-opus-4-8')
         self.client = None
 
     def initialize_client(self):
@@ -91,9 +92,8 @@ If no ads are found, return an empty array: []"""
                     logger.warning(f"Could not save prompt: {e}")
 
             response = self.client.messages.create(
-                model="claude-opus-4-1-20250805",  # Use Claude Opus 4.1 for better ad detection
+                model=self.model,
                 max_tokens=2000,
-                temperature=0.2,
                 system="You are an ad detection specialist with extensive experience in identifying all forms of advertisements, sponsorships, and promotional content in podcasts. Your users absolutely cannot tolerate ads - they find them disruptive and want them completely removed. Be extremely aggressive in detecting ads. When in doubt, mark it as an ad. It's better to remove a few seconds of content than to leave any advertisement in the podcast.",
                 messages=[{
                     "role": "user",
@@ -132,7 +132,7 @@ If no ads are found, return an empty array: []"""
                         return {
                             "ads": valid_ads,
                             "raw_response": response_text,
-                            "model": "claude-sonnet-4-5-20250929"
+                            "model": self.model
                         }
                 else:
                     logger.warning("No JSON array found in Claude response")
