@@ -13,6 +13,7 @@ services:
       - ./assets:/app/assets:ro
     environment:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-opus-4-8}
       - WHISPER_MODEL=small
       - BASE_URL=${BASE_URL:-http://localhost:8000}
       - WHISPER_DEVICE=cpu
