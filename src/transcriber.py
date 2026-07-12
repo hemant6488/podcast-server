@@ -3,71 +3,29 @@ import logging
 import tempfile
 import os
 import requests
-from typing import List, Dict, Optional, Tuple
+from typing import List, Dict, Optional
 from pathlib import Path
-from faster_whisper import WhisperModel, BatchedInferencePipeline
+from faster_whisper import WhisperModel
 
 logger = logging.getLogger(__name__)
 
 class WhisperModelSingleton:
+    # Sequential transcription only: the batched pipeline's VAD chunking drops
+    # speech adjacent to music (jingles), leaving ads out of the transcript.
     _instance = None
-    _base_model = None
 
     @classmethod
-    def get_instance(cls) -> Tuple[WhisperModel, BatchedInferencePipeline]:
-        """
-        Get both the base model and batched pipeline instance
-        Returns:
-            Tuple[WhisperModel, BatchedInferencePipeline]: Base model for operations like language detection,
-                                                          and batched pipeline for transcription
-        """
+    def get_instance(cls) -> WhisperModel:
         if cls._instance is None:
             model_size = os.getenv("WHISPER_MODEL", "small")
             device = os.getenv("WHISPER_DEVICE", "cpu")
-
-            # Set compute type based on device
-            if device == "cuda":
-                compute_type = "float16"  # Use FP16 for GPU
-                logger.info(f"Initializing Whisper model: {model_size} on CUDA with float16")
-            else:
-                compute_type = "int8"  # Use INT8 for CPU
-                logger.info(f"Initializing Whisper model: {model_size} on CPU with int8")
-
-            # Initialize base model
-            cls._base_model = WhisperModel(
+            compute_type = "float16" if device == "cuda" else "int8"
+            logger.info(f"Initializing Whisper model: {model_size} on {device} with {compute_type}")
+            cls._instance = WhisperModel(
                 model_size,
                 device=device,
                 compute_type=compute_type,
             )
-
-            # Initialize batched pipeline
-            cls._instance = BatchedInferencePipeline(
-                cls._base_model
-            )
-            logger.info("Whisper model and batched pipeline initialized")
-
-        return cls._base_model, cls._instance
-
-    @classmethod
-    def get_base_model(cls) -> WhisperModel:
-        """
-        Get just the base model for operations like language detection
-        Returns:
-            WhisperModel: Base Whisper model
-        """
-        if cls._base_model is None:
-            cls.get_instance()
-        return cls._base_model
-
-    @classmethod
-    def get_batched_pipeline(cls) -> BatchedInferencePipeline:
-        """
-        Get just the batched pipeline for transcription
-        Returns:
-            BatchedInferencePipeline: Batched pipeline for efficient transcription
-        """
-        if cls._instance is None:
-            cls.get_instance()
         return cls._instance
 
 class Transcriber:
@@ -104,31 +62,20 @@ class Transcriber:
             return None
 
     def transcribe(self, audio_path: str) -> List[Dict]:
-        """Transcribe audio file using Faster Whisper with batched pipeline."""
+        """Transcribe audio file using Faster Whisper (sequential)."""
         try:
-            # Get the batched pipeline for efficient transcription
-            model = WhisperModelSingleton.get_batched_pipeline()
+            model = WhisperModelSingleton.get_instance()
 
             logger.info(f"Starting transcription of: {audio_path}")
 
             # Create a simple prompt for podcast context
             initial_prompt = "This is a podcast episode."
 
-            # Adjust batch size based on device
-            device = os.getenv("WHISPER_DEVICE", "cpu")
-            if device == "cuda":
-                batch_size = 16  # Larger batch for GPU
-                logger.info("Using GPU-optimized batch size: 16")
-            else:
-                batch_size = 8  # Smaller batch for CPU
-
-            # Use the batched pipeline for transcription
             segments_generator, info = model.transcribe(
                 audio_path,
                 language="en",
                 initial_prompt=initial_prompt,
                 beam_size=5,
-                batch_size=batch_size,
                 vad_filter=True,  # Enable VAD filter to skip silent parts
                 vad_parameters=dict(
                     min_silence_duration_ms=500,
