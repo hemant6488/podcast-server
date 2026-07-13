@@ -135,26 +135,40 @@ def process_episode(slug: str, episode_id: str, episode_url: str, episode_title:
         }
         storage.save_data_json(slug, data)
 
-        # Step 1: Check if transcript exists
-        transcript_path = storage.get_episode_path(slug, episode_id, "-transcript.txt")
-        segments = None
-        transcript_text = None
+        # Clean up stale retest originals for this podcast (>30 days old)
+        storage.cleanup_old_originals(slug, max_age_days=30)
 
-        if transcript_path.exists():
-            logger.info(f"[{slug}:{episode_id}] Found existing transcript, skipping transcription")
-            # Load existing transcript
+        # Step 1: Obtain audio and transcript.
+        # We persist the downloaded original and cut THAT exact file, so
+        # transcription and ad-removal always operate on identical bytes.
+        # Dynamic ad insertion serves a different ad per download over time, so a
+        # transcript is only trusted if its source original is still on disk; a
+        # freshly downloaded original is always re-transcribed.
+        original_path = storage.get_original_path(slug, episode_id)
+        transcript_path = storage.get_episode_path(slug, episode_id, "-transcript.txt")
+        had_original = original_path.exists()
+        segments = None
+
+        if had_original:
+            logger.info(f"[{slug}:{episode_id}] Reusing saved original: {original_path.name}")
+            audio_path = str(original_path)
+        else:
+            logger.info(f"[{slug}:{episode_id}] Downloading audio")
+            audio_path = transcriber.download_audio(episode_url, dest_path=str(original_path))
+            if not audio_path:
+                raise Exception("Failed to download audio")
+
+        if had_original and transcript_path.exists():
+            logger.info(f"[{slug}:{episode_id}] Found transcript for saved original, skipping transcription")
             with open(transcript_path, 'r') as f:
                 transcript_text = f.read()
-            # Parse segments from transcript
+            # Parse segments from transcript (format: [00:00:00.000 --> 00:00:05.200] text)
             segments = []
             for line in transcript_text.split('\n'):
                 if line.strip() and line.startswith('['):
-                    # Parse format: [00:00:00.000 --> 00:00:05.200] text
                     try:
                         time_part, text_part = line.split('] ', 1)
-                        time_range = time_part.strip('[')
-                        start_str, end_str = time_range.split(' --> ')
-                        # Convert timestamp to seconds
+                        start_str, end_str = time_part.strip('[').split(' --> ')
                         def parse_timestamp(ts):
                             parts = ts.split(':')
                             return float(parts[0]) * 3600 + float(parts[1]) * 60 + float(parts[2])
@@ -165,33 +179,17 @@ def process_episode(slug: str, episode_id: str, episode_url: str, episode_title:
                         })
                     except:
                         continue
-
             if segments:
-                segment_count = len(segments)
-                duration_min = segments[-1]['end'] / 60 if segments else 0
-                logger.info(f"[{slug}:{episode_id}] Loaded transcript: {segment_count} segments, {duration_min:.1f} minutes")
+                duration_min = segments[-1]['end'] / 60
+                logger.info(f"[{slug}:{episode_id}] Loaded transcript: {len(segments)} segments, {duration_min:.1f} minutes")
 
-            # Still need to download audio for processing
-            audio_path = transcriber.download_audio(episode_url)
-            if not audio_path:
-                raise Exception("Failed to download audio")
-        else:
-            # Download and transcribe
-            logger.info(f"[{slug}:{episode_id}] Downloading audio")
-            audio_path = transcriber.download_audio(episode_url)
-            if not audio_path:
-                raise Exception("Failed to download audio")
-
+        if not segments:
             logger.info(f"[{slug}:{episode_id}] Starting transcription")
             segments = transcriber.transcribe(audio_path)
             if not segments:
                 raise Exception("Failed to transcribe audio")
-
-            segment_count = len(segments)
-            duration_min = segments[-1]['end'] / 60 if segments else 0
-            logger.info(f"[{slug}:{episode_id}] Transcription completed: {segment_count} segments, {duration_min:.1f} minutes")
-
-            # Save transcript
+            duration_min = segments[-1]['end'] / 60
+            logger.info(f"[{slug}:{episode_id}] Transcription completed: {len(segments)} segments, {duration_min:.1f} minutes")
             transcript_text = transcriber.segments_to_text(segments)
             storage.save_transcript(slug, episode_id, transcript_text)
 
@@ -250,9 +248,9 @@ def process_episode(slug: str, episode_id: str, episode_url: str, episode_title:
             return True
 
         finally:
-            # Clean up temp audio file
-            if os.path.exists(audio_path):
-                os.unlink(audio_path)
+            # Keep the saved original for retesting; cleanup happens per-podcast
+            # via cleanup_old_originals (>30 days). Nothing to remove here.
+            pass
 
     except Exception as e:
         processing_time = time.time() - start_time

@@ -33,8 +33,15 @@ class Transcriber:
         # Model is now managed by singleton
         pass
 
-    def download_audio(self, url: str, timeout: int = 600) -> Optional[str]:
-        """Download audio file from URL."""
+    def download_audio(self, url: str, timeout: int = 600, dest_path: Optional[str] = None) -> Optional[str]:
+        """Download audio file from URL.
+
+        If dest_path is given, download there atomically (write to a .tmp
+        sibling, fsync, then rename) so a partial download never leaves a
+        truncated file that later gets reused as a valid original. Otherwise
+        download to a throwaway temp file.
+        """
+        tmp_path = None
         try:
             logger.info(f"Downloading audio from: {url}")
             response = requests.get(url, stream=True, timeout=timeout)
@@ -49,16 +56,34 @@ class Transcriber:
                     return None
                 logger.info(f"Audio file size: {size_mb:.1f}MB")
 
-            # Save to temp file
+            if dest_path:
+                dest = Path(dest_path)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                tmp_path = str(dest) + ".tmp"
+                with open(tmp_path, "wb") as f:
+                    for chunk in response.iter_content(chunk_size=8192):
+                        f.write(chunk)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp_path, dest)  # atomic
+                logger.info(f"Downloaded audio to: {dest}")
+                return str(dest)
+
+            # No dest_path: throwaway temp file
             with tempfile.NamedTemporaryFile(delete=False, suffix='.mp3') as tmp:
                 for chunk in response.iter_content(chunk_size=8192):
                     tmp.write(chunk)
-                temp_path = tmp.name
-
-            logger.info(f"Downloaded audio to: {temp_path}")
-            return temp_path
+                tmp_path = tmp.name
+            logger.info(f"Downloaded audio to: {tmp_path}")
+            return tmp_path
         except Exception as e:
             logger.error(f"Failed to download audio: {e}")
+            # Clean up a partial .tmp so it never gets reused
+            if dest_path and tmp_path and os.path.exists(tmp_path):
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
             return None
 
     def transcribe(self, audio_path: str) -> List[Dict]:

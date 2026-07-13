@@ -12,7 +12,7 @@ services:
     environment:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - CLAUDE_MODEL=${CLAUDE_MODEL:-claude-opus-4-8}
-      - WHISPER_MODEL=small
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3}
       - BASE_URL=${BASE_URL:-http://localhost:8000}
       - WHISPER_DEVICE=cuda
     deploy:

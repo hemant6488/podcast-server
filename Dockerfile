@@ -23,8 +23,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # Pre-download Faster Whisper model
-ENV WHISPER_MODEL=small
-RUN python3 -c "import os; from faster_whisper import download_model; download_model(os.getenv('WHISPER_MODEL', 'small'))"
+ENV WHISPER_MODEL=large-v3
+RUN python3 -c "import os; from faster_whisper import download_model; download_model(os.getenv('WHISPER_MODEL', 'large-v3'))"
 
 # Copy application code
 COPY src/ ./src/
