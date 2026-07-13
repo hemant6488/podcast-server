@@ -60,6 +60,7 @@ If no ads are found, return an empty array: []"""
 VERIFY_RETRIES = 3
 MAX_BOUNDARY_SHIFT = 120.0  # seconds a verified boundary may move from the detected one
 MERGE_GAP = 15.0  # blocks closer than this are unioned after verification
+SNAP_MAX_PAD = 15.0  # seconds an ad boundary may extend into flanking non-speech (jingle music)
 
 
 class AdDetector:
@@ -219,6 +220,25 @@ Respond with ONLY this JSON object:
         }
 
     @staticmethod
+    def snap_to_speech(ads: List[Dict], segments: List[Dict]) -> List[Dict]:
+        """Extend each ad boundary into the flanking non-speech gap (jingle intro/outro
+        music), up to the neighbouring speech segment. The detector only sees
+        transcribed speech, so it cuts from the first ad word to the last ad word and
+        leaves the ad's musical stings just outside the block. Capped by SNAP_MAX_PAD."""
+        if not segments:
+            return ads
+        starts = [s['start'] for s in segments]
+        ends = [s['end'] for s in segments]
+        for ad in ads:
+            prev_ends = [e for e in ends if e <= ad['start']]
+            if prev_ends:
+                ad['start'] = max(ad['start'] - SNAP_MAX_PAD, max(prev_ends))
+            next_starts = [s for s in starts if s >= ad['end']]
+            if next_starts:
+                ad['end'] = min(ad['end'] + SNAP_MAX_PAD, min(next_starts))
+        return ads
+
+    @staticmethod
     def merge_ads(ads: List[Dict]) -> List[Dict]:
         """Union overlapping or near-adjacent blocks (verification can extend blocks into each other)."""
         merged = []
@@ -253,7 +273,8 @@ Respond with ONLY this JSON object:
                 'reason': ad['reason']
             })
 
-        final_ads = self.merge_ads(verified_ads)
+        snapped_ads = self.snap_to_speech(verified_ads, segments)
+        final_ads = self.merge_ads(snapped_ads)
         logger.info(f"Verify pass done: {corrected}/{len(detected)} blocks corrected, {len(final_ads)} after merge")
 
         result['detected_ads'] = detected
