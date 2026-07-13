@@ -1,5 +1,6 @@
 """Storage management with dynamic directory creation."""
 import os
+import time
 import json
 import logging
 from pathlib import Path
@@ -67,6 +68,30 @@ class Storage:
         """Get path for episode file."""
         podcast_dir = self.get_podcast_dir(slug)
         return podcast_dir / "episodes" / f"{episode_id}{extension}"
+
+    def get_original_path(self, slug: str, episode_id: str) -> Path:
+        """Path for the saved original (pre-processing) audio, kept for retesting."""
+        originals_dir = self.get_podcast_dir(slug) / "episodes" / "originals"
+        originals_dir.mkdir(parents=True, exist_ok=True)
+        return originals_dir / f"{episode_id}.mp3"
+
+    def cleanup_old_originals(self, slug: str, max_age_days: int = 30) -> int:
+        """Delete saved originals older than max_age_days for a podcast. Returns count deleted."""
+        originals_dir = self.get_podcast_dir(slug) / "episodes" / "originals"
+        if not originals_dir.exists():
+            return 0
+        cutoff = time.time() - max_age_days * 86400
+        deleted = 0
+        for f in originals_dir.glob("*.mp3"):
+            try:
+                if f.stat().st_mtime < cutoff:
+                    f.unlink()
+                    deleted += 1
+            except OSError as e:
+                logger.warning(f"[{slug}] Could not delete old original {f.name}: {e}")
+        if deleted:
+            logger.info(f"[{slug}] Cleaned up {deleted} original(s) older than {max_age_days} days")
+        return deleted
 
     def save_rss(self, slug: str, content: str) -> None:
         """Save modified RSS feed."""
